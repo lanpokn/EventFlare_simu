@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//mnt/e/2025/physical_deflare/Datasets/Flare7Kpp/Flare7Kpp/**)",
+      "Bash(python:*)",
+      "Bash(xargs identify:*)",
+      "Bash(source:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
