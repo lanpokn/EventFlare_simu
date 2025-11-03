@@ -19,21 +19,24 @@ import cv2
 
 class EventVisualizer:
     """事件可视化和分析工具类."""
-    
-    def __init__(self, output_dir: str, resolution: Tuple[int, int] = (640, 480)):
+
+    def __init__(self, output_dir: str, resolution: Tuple[int, int] = (640, 480),
+                 background_color: str = "black"):
         """初始化可视化器.
-        
+
         Args:
             output_dir: 输出目录
             resolution: 图像分辨率 (width, height)
+            background_color: 可视化底色 ("white" 或 "black")
         """
         self.output_dir = output_dir
         self.resolution = resolution  # (width, height)
         self.width, self.height = resolution
-        
+        self.background_color = background_color.lower()
+
         # 创建输出目录
         os.makedirs(output_dir, exist_ok=True)
-        
+
         # 可视化配置
         self.colors = {
             'background_pos': (1, 0, 0, 0.6),    # 红色，半透明
@@ -41,6 +44,28 @@ class EventVisualizer:
             'flare_pos': (1, 1, 0, 0.8),         # 黄色，更不透明
             'flare_neg': (1, 0.5, 0, 0.8),       # 橙色，更不透明
         }
+
+        # 🆕 根据底色选择事件点颜色
+        if self.background_color == "white":
+            # 白色底色：使用深色事件点（论文友好）
+            self.event_colors = {
+                'ON': 'darkred',      # 深红色 (ON事件)
+                'OFF': 'darkblue',    # 深蓝色 (OFF事件)
+                'edge_color': 'black',
+                'text_color': 'black',
+                'grid_color': 'gray',
+                'facecolor': 'white'
+            }
+        else:
+            # 黑色底色：使用亮色事件点（传统DVS风格）
+            self.event_colors = {
+                'ON': 'red',          # 亮红色 (ON事件)
+                'OFF': 'cyan',        # 亮蓝色 (OFF事件)
+                'edge_color': 'white',
+                'text_color': 'white',
+                'grid_color': 'gray',
+                'facecolor': 'black'
+            }
     
     def analyze_and_visualize_pipeline(self, 
                                      background_events: np.ndarray,
@@ -152,9 +177,17 @@ class EventVisualizer:
                                        labels: np.ndarray,
                                        sample_idx: int):
         """可视化空间分布."""
-        
-        fig, axes = plt.subplots(2, 2, figsize=(16, 12))
-        fig.suptitle(f'Event Spatial Distribution - Sample {sample_idx}', fontsize=16)
+
+        # 🆕 使用配置的背景颜色
+        bg_color = self.event_colors['facecolor']
+        text_color = self.event_colors['text_color']
+
+        fig, axes = plt.subplots(2, 2, figsize=(16, 12), facecolor=bg_color)
+        fig.suptitle(f'Event Spatial Distribution - Sample {sample_idx}', fontsize=16, color=text_color)
+
+        # 设置所有子图背景颜色
+        for ax in axes.flat:
+            ax.set_facecolor(bg_color)
         
         # 1. DSEC背景事件
         ax = axes[0, 0]
@@ -251,7 +284,7 @@ class EventVisualizer:
         
         plt.tight_layout()
         plt.savefig(os.path.join(self.output_dir, f'spatial_distribution_sample_{sample_idx}.png'),
-                   dpi=150, bbox_inches='tight')
+                   dpi=150, bbox_inches='tight', facecolor=bg_color)
         plt.close()
     
     def _visualize_temporal_distribution(self, background_events: np.ndarray,
@@ -260,9 +293,17 @@ class EventVisualizer:
                                         labels: np.ndarray,
                                         sample_idx: int):
         """可视化时间分布."""
-        
-        fig, axes = plt.subplots(3, 1, figsize=(16, 12))
-        fig.suptitle(f'Event Temporal Distribution - Sample {sample_idx}', fontsize=16)
+
+        # 🆕 使用配置的背景颜色
+        bg_color = self.event_colors['facecolor']
+        text_color = self.event_colors['text_color']
+
+        fig, axes = plt.subplots(3, 1, figsize=(16, 12), facecolor=bg_color)
+        fig.suptitle(f'Event Temporal Distribution - Sample {sample_idx}', fontsize=16, color=text_color)
+
+        # 设置所有子图背景颜色
+        for ax in axes.flat:
+            ax.set_facecolor(bg_color)
         
         # 1. 事件计数随时间变化
         ax = axes[0]
@@ -346,7 +387,7 @@ class EventVisualizer:
         
         plt.tight_layout()
         plt.savefig(os.path.join(self.output_dir, f'temporal_distribution_sample_{sample_idx}.png'),
-                   dpi=150, bbox_inches='tight')
+                   dpi=150, bbox_inches='tight', facecolor=bg_color)
         plt.close()
     
     def _generate_statistics_report(self, background_events: np.ndarray,
@@ -529,14 +570,19 @@ class EventVisualizer:
         
         print(f"✅ Multi-resolution visualizations saved to: {sample_viz_dir}")
     
-    def _create_single_event_visualization(self, events: np.ndarray, output_dir: str, 
+    def _create_single_event_visualization(self, events: np.ndarray, output_dir: str,
                                          filename: str, event_type: str,
                                          t_start: float, t_end: float):
         """创建单个时间窗口的事件可视化."""
         import matplotlib.pyplot as plt
-        
+
+        # 🆕 使用配置的背景颜色
+        bg_color = self.event_colors['facecolor']
+        text_color = self.event_colors['text_color']
+
         # 创建图像
-        fig, ax = plt.subplots(1, 1, figsize=(8, 6))
+        fig, ax = plt.subplots(1, 1, figsize=(8, 6), facecolor=bg_color)
+        ax.set_facecolor(bg_color)
         
         if len(events) == 0:
             ax.text(0.5, 0.5, 'No events in this window', 
@@ -580,46 +626,47 @@ class EventVisualizer:
         
         # 保存图像
         output_path = os.path.join(output_dir, f"{filename}.png")
-        plt.savefig(output_path, dpi=150, bbox_inches='tight')
+        plt.savefig(output_path, dpi=150, bbox_inches='tight', facecolor=bg_color)
         plt.close()
-        
+
         return output_path
     
     def _create_event_sequence_visualization(self, events: np.ndarray, output_dir: str, event_type: str):
-        """为短时长事件创建基于事件数量分割的图像序列（类似DVS风格）."""
+        """为短时长事件创建基于事件数量分割的图像序列."""
         import matplotlib.pyplot as plt
-        
+
         if len(events) == 0:
             return
-            
+
         # 创建图像序列目录
         sequence_dir = os.path.join(output_dir, "event_sequence")
         os.makedirs(sequence_dir, exist_ok=True)
-        
+
         # 根据事件数量分割（每张图显示8-16个事件）
         events_per_frame = max(8, len(events) // 10)  # 至少8个事件，最多10帧
         num_frames = max(1, len(events) // events_per_frame)
-        
+
         print(f"     Creating {num_frames} frames with ~{events_per_frame} events each")
-        
+
         for frame_idx in range(num_frames):
             start_idx = frame_idx * events_per_frame
             end_idx = min(start_idx + events_per_frame, len(events))
             frame_events = events[start_idx:end_idx]
-            
+
             if len(frame_events) == 0:
                 continue
-                
-            # 创建DVS风格的黑色背景图像
-            fig, ax = plt.subplots(1, 1, figsize=(8, 6), facecolor='black')
-            ax.set_facecolor('black')
-            
+
+            # 🆕 根据配置创建图像底色
+            bg_color = self.event_colors['facecolor']
+            fig, ax = plt.subplots(1, 1, figsize=(8, 6), facecolor=bg_color)
+            ax.set_facecolor(bg_color)
+
             # 提取坐标和极性
             x = frame_events[:, 0]
             y = frame_events[:, 1]
             p = frame_events[:, 3]
-            
-            # 根据极性分色 - 使用亮色在黑背景上显示
+
+            # 根据极性分色
             unique_polarities = np.unique(p)
             if np.any(unique_polarities < 0):
                 # DSEC格式: 1/-1
@@ -629,57 +676,62 @@ class EventVisualizer:
                 # DVS格式: 1/0
                 pos_mask = p > 0
                 neg_mask = p == 0
-            
-            # 绘制正极性事件 (亮红色)
+
+            # 🆕 使用配置的颜色绘制事件
             if np.any(pos_mask):
-                ax.scatter(x[pos_mask], y[pos_mask], c='red', s=8, alpha=0.9, 
-                          label=f'ON ({np.sum(pos_mask)})', edgecolors='white', linewidth=0.2)
-            
-            # 绘制负极性事件 (亮蓝色)  
+                ax.scatter(x[pos_mask], y[pos_mask], c=self.event_colors['ON'], s=8, alpha=0.9,
+                          label=f'ON ({np.sum(pos_mask)})',
+                          edgecolors=self.event_colors['edge_color'], linewidth=0.2)
+
             if np.any(neg_mask):
-                ax.scatter(x[neg_mask], y[neg_mask], c='cyan', s=8, alpha=0.9, 
-                          label=f'OFF ({np.sum(neg_mask)})', edgecolors='white', linewidth=0.2)
-            
-            # 设置DVS风格的图像属性
+                ax.scatter(x[neg_mask], y[neg_mask], c=self.event_colors['OFF'], s=8, alpha=0.9,
+                          label=f'OFF ({np.sum(neg_mask)})',
+                          edgecolors=self.event_colors['edge_color'], linewidth=0.2)
+
+            # 🆕 设置图像属性（适配底色）
             ax.set_xlim(0, self.width)
             ax.set_ylim(0, self.height)
             ax.invert_yaxis()  # 翻转Y轴匹配图像坐标
-            ax.set_xlabel('X coordinate', color='white')
-            ax.set_ylabel('Y coordinate', color='white')
+            ax.set_xlabel('X coordinate', color=self.event_colors['text_color'])
+            ax.set_ylabel('Y coordinate', color=self.event_colors['text_color'])
             ax.set_title(f'{event_type.replace("_", " ").title()} - Frame {frame_idx+1}/{num_frames}\\n'
-                        f'Events: {len(frame_events)} ({start_idx}-{end_idx})', color='white')
-            ax.legend(facecolor='black', edgecolor='white', labelcolor='white')
-            ax.grid(True, alpha=0.2, color='gray')
-            ax.tick_params(colors='white')
-            
+                        f'Events: {len(frame_events)} ({start_idx}-{end_idx})',
+                        color=self.event_colors['text_color'])
+            ax.legend(facecolor=bg_color, edgecolor=self.event_colors['edge_color'],
+                     labelcolor=self.event_colors['text_color'])
+            ax.grid(True, alpha=0.2, color=self.event_colors['grid_color'])
+            ax.tick_params(colors=self.event_colors['text_color'])
+
             # 保存图像
             output_path = os.path.join(sequence_dir, f"frame_{frame_idx:03d}.png")
-            plt.savefig(output_path, dpi=150, bbox_inches='tight', facecolor='black')
+            plt.savefig(output_path, dpi=150, bbox_inches='tight', facecolor=bg_color)
             plt.close()
-            
+
         print(f"     ✅ Saved {num_frames} event sequence frames to {sequence_dir}")
     
-    def _create_dvs_style_event_image(self, events: np.ndarray, output_dir: str, 
+    def _create_dvs_style_event_image(self, events: np.ndarray, output_dir: str,
                                      filename: str, event_type: str,
                                      t_start: float, t_end: float):
-        """创建DVS风格的单个事件图像（黑色背景，亮色事件点）."""
+        """创建DVS风格的单个事件图像（配置底色）."""
         import matplotlib.pyplot as plt
-        
-        # 创建DVS风格的黑色背景图像
-        fig, ax = plt.subplots(1, 1, figsize=(8, 6), facecolor='black')
-        ax.set_facecolor('black')
-        
+
+        # 🆕 根据配置创建图像底色
+        bg_color = self.event_colors['facecolor']
+        fig, ax = plt.subplots(1, 1, figsize=(8, 6), facecolor=bg_color)
+        ax.set_facecolor(bg_color)
+
         if len(events) == 0:
-            ax.text(0.5, 0.5, 'No events in this window', 
-                   ha='center', va='center', transform=ax.transAxes, color='white')
+            ax.text(0.5, 0.5, 'No events in this window',
+                   ha='center', va='center', transform=ax.transAxes,
+                   color=self.event_colors['text_color'])
         else:
             # 提取坐标和极性
             x = events[:, 0]
             y = events[:, 1]
             t = events[:, 2]
             p = events[:, 3]
-            
-            # 根据极性分色 - 使用亮色在黑背景上显示
+
+            # 根据极性分色
             unique_polarities = np.unique(p)
             if np.any(unique_polarities < 0):
                 # DSEC格式: 1/-1
@@ -689,32 +741,35 @@ class EventVisualizer:
                 # DVS格式: 1/0
                 pos_mask = p > 0
                 neg_mask = p == 0
-            
-            # 绘制正极性事件 (亮红色)
+
+            # 🆕 使用配置的颜色绘制事件
             if np.any(pos_mask):
-                ax.scatter(x[pos_mask], y[pos_mask], c='red', s=6, alpha=0.8, 
-                          label=f'ON ({np.sum(pos_mask)})', edgecolors='white', linewidth=0.1)
-            
-            # 绘制负极性事件 (亮蓝色)  
+                ax.scatter(x[pos_mask], y[pos_mask], c=self.event_colors['ON'], s=6, alpha=0.8,
+                          label=f'ON ({np.sum(pos_mask)})',
+                          edgecolors=self.event_colors['edge_color'], linewidth=0.1)
+
             if np.any(neg_mask):
-                ax.scatter(x[neg_mask], y[neg_mask], c='cyan', s=6, alpha=0.8, 
-                          label=f'OFF ({np.sum(neg_mask)})', edgecolors='white', linewidth=0.1)
-        
-        # 设置DVS风格的图像属性
+                ax.scatter(x[neg_mask], y[neg_mask], c=self.event_colors['OFF'], s=6, alpha=0.8,
+                          label=f'OFF ({np.sum(neg_mask)})',
+                          edgecolors=self.event_colors['edge_color'], linewidth=0.1)
+
+        # 🆕 设置图像属性（适配底色）
         ax.set_xlim(0, self.width)
         ax.set_ylim(0, self.height)
         ax.invert_yaxis()  # 翻转Y轴匹配图像坐标
-        ax.set_xlabel('X coordinate', color='white')
-        ax.set_ylabel('Y coordinate', color='white')
+        ax.set_xlabel('X coordinate', color=self.event_colors['text_color'])
+        ax.set_ylabel('Y coordinate', color=self.event_colors['text_color'])
         ax.set_title(f'{event_type.replace("_", " ").title()}\\n'
-                    f'Time: {(t_start/1000):.1f}-{(t_end/1000):.1f}ms ({len(events)} events)', color='white')
-        ax.legend(facecolor='black', edgecolor='white', labelcolor='white')
-        ax.grid(True, alpha=0.2, color='gray')
-        ax.tick_params(colors='white')
-        
+                    f'Time: {(t_start/1000):.1f}-{(t_end/1000):.1f}ms ({len(events)} events)',
+                    color=self.event_colors['text_color'])
+        ax.legend(facecolor=bg_color, edgecolor=self.event_colors['edge_color'],
+                 labelcolor=self.event_colors['text_color'])
+        ax.grid(True, alpha=0.2, color=self.event_colors['grid_color'])
+        ax.tick_params(colors=self.event_colors['text_color'])
+
         # 保存图像
         output_path = os.path.join(output_dir, f"{filename}.png")
-        plt.savefig(output_path, dpi=150, bbox_inches='tight', facecolor='black')
+        plt.savefig(output_path, dpi=150, bbox_inches='tight', facecolor=bg_color)
         plt.close()
-        
+
         return output_path

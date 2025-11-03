@@ -39,6 +39,10 @@ generation:
   debug_sequences: 3           # debug模式下的序列数量
   debug_subdivisions: [0.5, 1, 2, 4]  # debug可视化的时间分辨率
 
+  # 🆕 可视化底色默认配置 (可通过 --white-bg 命令行参数覆盖)
+  # "black" - DVS传统黑色底色 (亮色事件点)
+  # "white" - 论文友好白色底色 (深色事件点)
+
   # 输出路径配置 (训练/验证模式)
   output_paths:
     flare_events: "output/data/flare_events"           # Step 1输出：散射+反射炫光事件

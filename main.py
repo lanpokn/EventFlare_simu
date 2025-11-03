@@ -127,6 +127,8 @@ Examples:
                        help="Run in test mode: generate small test dataset with fixed seed.")
     parser.add_argument('--num-sequences', type=int, default=None,
                        help="Number of sequences to generate in test mode (overrides config default).")
+    parser.add_argument('--white-bg', action='store_true',
+                       help="Use white background for debug visualizations (default: black).")
 
     args = parser.parse_args()
 
@@ -177,6 +179,15 @@ Examples:
             generation_config['num_train_sequences'] = generation_config.get('debug_sequences', 3)
             generation_config['num_val_sequences'] = generation_config.get('debug_sequences', 2)
             print(f"   Debug sequences: {generation_config['num_train_sequences']} train + {generation_config['num_val_sequences']} val")
+
+    # 🆕 Configure visualization background color
+    if args.white_bg:
+        config['visualization_background'] = 'white'
+        print("🎨 Visualization background: white (paper-friendly)")
+    else:
+        config['visualization_background'] = 'black'
+        if args.debug:
+            print("🎨 Visualization background: black (DVS traditional)")
 
     # Run the specified step(s)
     main(config, step=args.step)
