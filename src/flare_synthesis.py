@@ -51,6 +51,10 @@ class FlareFlickeringSynthesizer:
         # 🆕 检测测试模式
         self.test_mode = config.get('test_mode', False)
 
+        # 🆕 读取炫光位置模式配置
+        self.flare_position_mode = config.get('flare_position_mode', 'random')
+        # 支持的模式: 'upper'(上1/3区域), 'center'(画面中心), 'random'(全画面随机)
+
         # 获取DSEC事件分辨率 (关键修复!)
         self.target_resolution = (
             config['data']['resolution_w'],  # 640
@@ -73,25 +77,39 @@ class FlareFlickeringSynthesizer:
         # 获取目标分辨率
         target_w, target_h = self.target_resolution
 
-        # 🆕 根据测试模式选择参数
+        # 🆕 根据测试模式和位置模式选择参数
         if self.test_mode:
-            # 测试模式：模拟路灯炫光 (只在画面上半部分)
-            translate_w = 0.2 / 3      # 水平平移：缩小为1/3 (约6.7%)
-            translate_h = 0.0          # 🔧 关键修复：禁用垂直平移，让movement_path的y限制生效
-            scale_range = (0.6, 1.0)   # 缩放范围0.6-1.0倍（整体偏小，避免过大）
-            mode_label = "TEST (streetlight)"
+            # 测试模式：根据position_mode调整参数
+            if self.flare_position_mode == 'center':
+                # center模式：最小平移，保持在画面中心附近
+                translate_w = 0.05      # 水平平移：最小5%
+                translate_h = 0.05      # 垂直平移：最小5%
+                scale_range = (0.6, 1.0)   # 缩放范围0.6-1.0倍
+                mode_label = "TEST (center)"
+            elif self.flare_position_mode == 'upper':
+                # upper模式：模拟路灯炫光 (只在画面上半部分)
+                translate_w = 0.2 / 3      # 水平平移：缩小为1/3 (约6.7%)
+                translate_h = 0.0          # 🔧 关键修复：禁用垂直平移，让movement_path的y限制生效
+                scale_range = (0.6, 1.0)   # 缩放范围0.6-1.0倍（整体偏小，避免过大）
+                mode_label = "TEST (upper/streetlight)"
+            else:  # random
+                # random模式：全画面随机
+                translate_w = 0.2      # 水平平移：20%
+                translate_h = 0.2      # 垂直平移：20%
+                scale_range = (0.6, 1.0)   # 缩放范围0.6-1.0倍
+                mode_label = "TEST (random)"
 
             self.positioning_transform = transforms.Compose([
                 transforms.RandomAffine(
                     degrees=(0, 360),
                     scale=scale_range,
-                    translate=(translate_w, translate_h),  # 只有水平平移，垂直=0
+                    translate=(translate_w, translate_h),
                     shear=(-20, 20)
                 ),
                 transforms.RandomHorizontalFlip(p=0.5),
-                # 🚨 关键：测试模式禁用垂直翻转 (保持炫光在上方)
+                # 🚨 关键：测试模式禁用垂直翻转 (center/upper模式保持炫光在正确位置)
             ])
-            translate_ratio = translate_w  # 用于显示
+            translate_ratio = max(translate_w, translate_h)  # 用于显示
 
         else:
             # 训练模式：原始参数
@@ -130,13 +148,16 @@ class FlareFlickeringSynthesizer:
         
         # 🆕 根据测试模式选择炫光目录
         if self.test_mode:
-            # 测试模式：使用Glare_with_shimmer (模拟路灯眩光+闪烁)
+            # 测试模式：随机选择Glare_with_shimmer或Compound_Flare (50%概率)
             compound_dirs = [
-                # 1. Flare-R/Compound_Flare/ (保留)
+                # 1. Flare-R/Compound_Flare/ (始终包含)
                 os.path.join(self.flare7k_path, "Flare-R", "Compound_Flare"),
-                # 2. Flare7K/Scattering_Flare/Glare_with_shimmer/ (替换)
-                os.path.join(self.flare7k_path, "Flare7K", "Scattering_Flare", "Glare_with_shimmer")
+                # 2. Flare7K/Scattering_Flare/Glare_with_shimmer/ (眩光+闪烁，简单炫光)
+                os.path.join(self.flare7k_path, "Flare7K", "Scattering_Flare", "Glare_with_shimmer"),
+                # 3. Flare7K/Scattering_Flare/Compound_Flare/ (完整复杂炫光)
+                os.path.join(self.flare7k_path, "Flare7K", "Scattering_Flare", "Compound_Flare")
             ]
+            print("🎲 Test mode: Loading both Glare_with_shimmer and Compound_Flare for random selection")
         else:
             # 训练模式：使用Compound_Flare (原始配置)
             compound_dirs = [
@@ -665,26 +686,34 @@ class FlareFlickeringSynthesizer:
         """
         width, height = resolution
         
-        # 🆕 根据测试模式选择运动范围
+        # 🆕 根据测试模式和位置模式选择运动范围
         min_distance_pixels = 0.0    # 可以完全不移动
 
         if self.test_mode:
-            # 测试模式：运动距离缩小为1/3，模拟路灯的小幅抖动
-            max_distance_pixels = 60.0  # 180 / 3 = 60像素 (~9%画面宽度)
+            # 测试模式：根据position_mode调整运动范围
+            if self.flare_position_mode == 'center':
+                # center模式：极小运动（仅轻微抖动）
+                max_distance_pixels = 20.0  # 最大移动20像素 (~3%画面宽度)
+            elif self.flare_position_mode == 'upper':
+                # upper模式：运动距离缩小为1/3，模拟路灯的小幅抖动
+                max_distance_pixels = 60.0  # 180 / 3 = 60像素 (~9%画面宽度)
+            else:  # random
+                # random模式：中等运动范围
+                max_distance_pixels = 100.0  # 最大移动100像素 (~16%画面宽度)
         else:
             # 训练模式：正常运动范围
             max_distance_pixels = 180.0  # 最大移动180像素 (~28%画面宽度)
 
         # 直接随机选择移动距离 (像素)
         total_distance_pixels = random.uniform(min_distance_pixels, max_distance_pixels)
-        
+
         # 随机选择运动方向 (角度，0-360度)
         movement_angle = random.uniform(0, 2 * np.pi)
-        
+
         # 计算运动向量
         dx_total = total_distance_pixels * np.cos(movement_angle)
         dy_total = total_distance_pixels * np.sin(movement_angle)
-        
+
         # 选择起始位置 (确保整个轨迹都在画面内)
         # 🆕 测试模式允许边缘炫光（部分露出）
         if self.test_mode:
@@ -692,16 +721,31 @@ class FlareFlickeringSynthesizer:
         else:
             margin = 50  # 训练模式：50像素边界，确保炫光完全在画面内
 
-        # 🆕 测试模式：放宽边界限制，允许更大的位置随机范围
+        # 🆕 根据测试模式和位置模式设置位置范围
         if self.test_mode:
-            # 水平方向：全屏随机（允许炫光部分移出画面）
-            min_x = 0
-            max_x = width
+            if self.flare_position_mode == 'center':
+                # center模式：起始位置在画面中心附近（±10%范围）
+                center_x = width // 2
+                center_y = height // 2
+                range_x = int(width * 0.1)  # 中心附近10%范围
+                range_y = int(height * 0.1)
 
-            # 垂直方向：起始位置限制在上1/3，允许运动后超出
-            # 在600分辨率上，上1/3区域约为0-200
-            min_y = 0
-            max_y = 200  # 放宽限制，不再减去dy_total
+                min_x = max(0, center_x - range_x)
+                max_x = min(width, center_x + range_x)
+                min_y = max(0, center_y - range_y)
+                max_y = min(height, center_y + range_y)
+            elif self.flare_position_mode == 'upper':
+                # upper模式：水平全屏，垂直仅上1/3区域
+                min_x = 0
+                max_x = width
+                min_y = 0
+                max_y = 200  # 放宽限制，不再减去dy_total（允许运动后超出）
+            else:  # random
+                # random模式：全画面随机（允许炫光部分移出画面）
+                min_x = 0
+                max_x = width
+                min_y = 0
+                max_y = height
         else:
             # 训练模式：保守边界，确保整个轨迹在画面内
             min_x = margin - min(0, dx_total)
@@ -878,13 +922,21 @@ class FlareFlickeringSynthesizer:
             offset_x = int(current_pos[0] - start_pos[0])
             offset_y = int(current_pos[1] - start_pos[1])
 
-            # 🔧 测试模式关键修复：添加向上偏移，把炫光从图像中心移到上方
+            # 🔧 测试模式关键修复：根据flare_position_mode添加偏移
             # Flare7K图像1440×1440，炫光在中心(720, 720)
             # CenterCrop裁剪[480, 960]，要让炫光在最终480图像的上1/3(y<160)
             # 需要让炫光在原图y<480+160=640位置
             # 所以向上偏移 720-640 = 80 + 额外100 = -180像素
             if self.test_mode:
-                offset_y = offset_y - 200  # 强制向上偏移200像素 
+                if self.flare_position_mode == 'upper':
+                    # upper模式：强制向上偏移到画面上1/3区域
+                    offset_y = offset_y - 200
+                elif self.flare_position_mode == 'center':
+                    # center模式：无额外偏移，让炫光保持在画面中心
+                    pass  # offset_y保持不变
+                else:  # random
+                    # random模式：可选的轻微向上偏移，避免过度下沉
+                    offset_y = offset_y - 100 
             
             # 应用平移 (简单的numpy数组移动)
             moved_frame = np.zeros_like(frame_rgb)

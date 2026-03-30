@@ -4,7 +4,16 @@
       "Read(//mnt/e/2025/physical_deflare/Datasets/Flare7Kpp/Flare7Kpp/**)",
       "Bash(python:*)",
       "Bash(xargs identify:*)",
-      "Bash(source:*)"
+      "Bash(source:*)",
+      "Bash(python3:*)",
+      "Bash(timeout 30 python main.py --test --flare-position center --num-sequences 1)",
+      "Bash(timeout:*)",
+      "Bash(cat:*)",
+      "Bash(tree:*)",
+      "Bash(find:*)",
+      "Read(//mnt/e/BaiduSyncdisk/2025/event_flick_flare/supplementary/code/main/**)",
+      "Bash(grep:*)",
+      "Bash(python3 -c \":*)"
     ],
     "deny": [],
     "ask": []

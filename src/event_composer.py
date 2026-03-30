@@ -107,11 +107,17 @@ class EventComposer:
         if self.debug_mode:
             self.debug_dir = debug_paths['event_composition']
             os.makedirs(self.debug_dir, exist_ok=True)
-            
+
+            # 🆕 获取可视化底色配置
+            bg_color = config.get('visualization_background', 'black')
+            self.visualization_background = bg_color  # 🆕 保存为实例变量，供权重图可视化使用
+
             # 初始化可视化器
             resolution = (config['data']['resolution_w'], config['data']['resolution_h'])
-            self.visualizer = EventVisualizer(self.debug_dir, resolution)
+            self.visualizer = EventVisualizer(self.debug_dir, resolution, background_color=bg_color)
             print(f"🎯 EventComposer Debug Mode: {self.debug_dir}")
+        else:
+            self.visualization_background = 'black'  # 🆕 非debug模式默认值
         
         # 初始化DSEC背景数据集
         self.dsec_dataset = DSECEventDatasetEfficient(
@@ -955,8 +961,11 @@ class EventComposer:
             
             print(f"      Stage 1 ({method_name}): {len(s1_merged):,} events")
             print(f"      Stage 2 ({method_name}): {len(s2_merged):,} events")
-            
-            return s1_merged, s2_merged, s1_path, s2_path
+
+            # 🔧 内存优化: 保存H5文件后，s1_merged和s2_merged的数据已持久化
+            # 不需要在内存中保留完整数组，只返回文件路径即可
+            # 这样避免在generate_both_methods=True时累积6倍的事件数组内存
+            return None, None, s1_path, s2_path
 
         # --- 根据配置决定运行哪个(些)流程 ---
         final_paths = ()
@@ -1021,53 +1030,71 @@ class EventComposer:
             }
             self._save_debug_visualization(debug_events, sequence_id, debug_metadata)
 
+        # 🔧 关键修复: 显式释放事件数组内存，避免在循环中累积
+        # 虽然事件数组比视频帧小，但100个序列累积仍会导致数GB内存泄露
+        del background_events_project, flare_events_project, light_source_events_project
+        del flare_events_dvs, light_source_events_dvs  # DVS格式事件也要删除
+        import gc
+        gc.collect()
+
         return final_paths
     
     def _save_weight_map_visualization(self, sequence_id: int, stage_name: str):
         """Saves the last computed weight map A(x,y) as a heatmap."""
-        
+
         debug_seq_dir = os.path.join(self.debug_dir, f"composition_{sequence_id:03d}")
         os.makedirs(debug_seq_dir, exist_ok=True)
-        
+
         if hasattr(self, '_last_weight_map') and self._last_weight_map is not None:
             import cv2
             import matplotlib.pyplot as plt
             import matplotlib.cm as cm
-            
+
             # 获取权重图
             A = self._last_weight_map
             H, W = A.shape
-            
+
+            # 🆕 根据配置的背景颜色设置图像样式
+            bg_color = self.visualization_background
+            text_color = 'black' if bg_color == 'white' else 'white'
+
             # 创建热力图可视化
-            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5), facecolor=bg_color)
+            ax1.set_facecolor(bg_color)
+            ax2.set_facecolor(bg_color)
             
             # 原始权重图
             im1 = ax1.imshow(A, cmap='viridis', vmin=0, vmax=1)
-            ax1.set_title(f'Weight Map A(x,y) - {stage_name}')
-            ax1.set_xlabel('X (pixels)')
-            ax1.set_ylabel('Y (pixels)')
-            plt.colorbar(im1, ax=ax1, label='Probability')
-            
+            ax1.set_title(f'Weight Map A(x,y) - {stage_name}', color=text_color)
+            ax1.set_xlabel('X (pixels)', color=text_color)
+            ax1.set_ylabel('Y (pixels)', color=text_color)
+            ax1.tick_params(colors=text_color)
+            cbar1 = plt.colorbar(im1, ax=ax1, label='Probability')
+            cbar1.ax.yaxis.label.set_color(text_color)
+            cbar1.ax.tick_params(colors=text_color)
+
             # 权重图的直方图分布
             ax2.hist(A.flatten(), bins=50, alpha=0.7, color='blue', edgecolor='black')
-            ax2.set_title('Weight Distribution')
-            ax2.set_xlabel('Weight Value')
-            ax2.set_ylabel('Pixel Count')
-            ax2.grid(True, alpha=0.3)
-            
+            ax2.set_title('Weight Distribution', color=text_color)
+            ax2.set_xlabel('Weight Value', color=text_color)
+            ax2.set_ylabel('Pixel Count', color=text_color)
+            ax2.tick_params(colors=text_color)
+            ax2.grid(True, alpha=0.3, color='gray')
+
             # 添加统计信息
             mean_weight = np.mean(A)
             std_weight = np.std(A)
             max_weight = np.max(A)
             min_weight = np.min(A)
             ax2.axvline(mean_weight, color='red', linestyle='--', label=f'Mean: {mean_weight:.3f}')
-            ax2.legend()
-            
+            legend = ax2.legend(facecolor=bg_color, edgecolor=text_color)
+            plt.setp(legend.get_texts(), color=text_color)
+
             plt.tight_layout()
-            
+
             # 保存可视化
             vis_path = os.path.join(debug_seq_dir, f"weight_map_{stage_name}.png")
-            plt.savefig(vis_path, dpi=150, bbox_inches='tight')
+            plt.savefig(vis_path, dpi=150, bbox_inches='tight', facecolor=bg_color)
             plt.close()
             
             # 同时保存为OpenCV热力图
@@ -1093,24 +1120,28 @@ class EventComposer:
     
     def _save_temporal_weight_maps_visualization(self, sequence_id: int, stage_name: str):
         """保存Physics2时变权重图的可视化"""
-        
+
         debug_seq_dir = os.path.join(self.debug_dir, f"composition_{sequence_id:03d}")
         os.makedirs(debug_seq_dir, exist_ok=True)
-        
-        if (hasattr(self, '_last_temporal_weight_maps') and 
+
+        if (hasattr(self, '_last_temporal_weight_maps') and
             hasattr(self, '_last_temporal_segments_info') and
             self._last_temporal_weight_maps is not None):
-            
+
             import matplotlib.pyplot as plt
             import cv2
             import gc
-            
+
+            # 🆕 根据配置的背景颜色设置图像样式
+            bg_color = self.visualization_background
+            text_color = 'black' if bg_color == 'white' else 'white'
+
             weight_maps = self._last_temporal_weight_maps
             segments_info = self._last_temporal_segments_info
             num_segments = segments_info['num_segments']
-            
+
             # 创建时变权重图动画式可视化
-            fig = plt.figure(figsize=(16, 12))
+            fig = plt.figure(figsize=(16, 12), facecolor=bg_color)
             
             # 计算网格布局 (尽可能接近正方形)
             cols = int(np.ceil(np.sqrt(num_segments)))
@@ -1131,34 +1162,38 @@ class EventComposer:
             # 绘制每个时间段的权重图
             for i, weight_map in enumerate(weight_maps):
                 ax = fig.add_subplot(rows, cols, i + 1)
-                
+                ax.set_facecolor(bg_color)
+
                 if weight_map.size > 0 and np.any(weight_map > 0):
                     im = ax.imshow(weight_map, cmap='viridis', vmin=vmin, vmax=vmax)
-                    ax.set_title(f'Segment {i+1}\n({i*segments_info["segment_duration_us"]/1000:.1f}-{(i+1)*segments_info["segment_duration_us"]/1000:.1f}ms)')
+                    ax.set_title(f'Segment {i+1}\n({i*segments_info["segment_duration_us"]/1000:.1f}-{(i+1)*segments_info["segment_duration_us"]/1000:.1f}ms)',
+                               color=text_color)
                 else:
                     # 空的权重图
                     ax.imshow(np.zeros_like(weight_maps[0]), cmap='viridis', vmin=vmin, vmax=vmax)
-                    ax.set_title(f'Segment {i+1}\n(No events)')
-                
-                ax.set_xlabel('X (pixels)')
-                ax.set_ylabel('Y (pixels)')
-                ax.tick_params(labelsize=8)
-            
+                    ax.set_title(f'Segment {i+1}\n(No events)', color=text_color)
+
+                ax.set_xlabel('X (pixels)', color=text_color)
+                ax.set_ylabel('Y (pixels)', color=text_color)
+                ax.tick_params(labelsize=8, colors=text_color)
+
             # 添加全局颜色条
             fig.subplots_adjust(right=0.9)
             cbar_ax = fig.add_axes([0.92, 0.15, 0.02, 0.7])
+            cbar_ax.set_facecolor(bg_color)
             cbar = fig.colorbar(im, cax=cbar_ax)
-            cbar.set_label('Weight A(x,y,t)', rotation=270, labelpad=15)
-            
+            cbar.set_label('Weight A(x,y,t)', rotation=270, labelpad=15, color=text_color)
+            cbar.ax.tick_params(colors=text_color)
+
             plt.suptitle(f'Temporal Weight Maps A(x,y,t) - {stage_name}\n'
                         f'Physics2: {num_segments} segments, '
-                        f'{segments_info["segment_duration_us"]/1000:.1f}ms each', 
-                        fontsize=14)
+                        f'{segments_info["segment_duration_us"]/1000:.1f}ms each',
+                        fontsize=14, color=text_color)
             plt.tight_layout()
-            
+
             # 保存时变权重图可视化
             temporal_vis_path = os.path.join(debug_seq_dir, f"temporal_weight_maps_{stage_name}.png")
-            plt.savefig(temporal_vis_path, dpi=150, bbox_inches='tight')
+            plt.savefig(temporal_vis_path, dpi=150, bbox_inches='tight', facecolor=bg_color)
             plt.close()
             
             # 创建权重图时间演化的统计分析
@@ -1249,43 +1284,54 @@ class EventComposer:
         # 多分辨率策略 (复用Step1逻辑)
         resolution_scales = [0.5, 1, 2, 4]
         resolution = (self.config['data']['resolution_w'], self.config['data']['resolution_h'])
-        
+
+        # 🆕 根据配置的背景颜色设置
+        bg_color = self.visualization_background
+        if bg_color == 'white':
+            bg_value = 255  # 白色背景
+            on_color = (0, 0, 139)    # 深红色 (BGR格式)
+            off_color = (139, 0, 0)   # 深蓝色 (BGR格式)
+        else:
+            bg_value = 0    # 黑色背景
+            on_color = (0, 0, 255)    # 亮红色 (BGR格式)
+            off_color = (255, 0, 0)   # 亮蓝色 (BGR格式)
+
         for scale in resolution_scales:
             scale_dir = os.path.join(stage_dir, f"temporal_{scale}x")
             os.makedirs(scale_dir, exist_ok=True)
-            
+
             # 时间参数 (事件格式为 [x, y, t, p])
             t_min, t_max = events[:, 2].min(), events[:, 2].max()
             duration_ms = (t_max - t_min) / 1000.0
-            
+
             base_window_ms = 10.0
             window_duration_ms = base_window_ms / scale
             window_duration_us = window_duration_ms * 1000
-            
+
             num_frames = max(10, int(duration_ms / window_duration_ms))
             frame_step = (t_max - t_min) / num_frames if num_frames > 1 else 0
-            
+
             for frame_idx in range(min(num_frames, 30)):
                 frame_start = t_min + frame_idx * frame_step
                 frame_end = frame_start + window_duration_us
-                
+
                 # 过滤事件
                 mask = (events[:, 2] >= frame_start) & (events[:, 2] < frame_end)
                 frame_events = events[mask]
-                
-                # 创建可视化
-                frame = np.zeros((resolution[1], resolution[0], 3), dtype=np.uint8)
-                
+
+                # 🆕 创建可视化，使用配置的背景颜色
+                frame = np.full((resolution[1], resolution[0], 3), bg_value, dtype=np.uint8)
+
                 if len(frame_events) > 0:
                     for event in frame_events:
                         x, y, t, p = event
                         x, y = int(x), int(y)
-                        
+
                         if 0 <= x < resolution[0] and 0 <= y < resolution[1]:
-                            # 统一使用标准红蓝极性配色
-                            color = (0, 0, 255) if p > 0 else (255, 0, 0)  # ON=红, OFF=蓝
+                            # 🆕 使用配置的颜色 (BGR格式)
+                            color = on_color if p > 0 else off_color  # ON/OFF极性区分
                             frame[y, x] = color
-                
+
                 # 保存帧
                 import cv2
                 frame_path = os.path.join(scale_dir, f"frame_{frame_idx:03d}.png")
@@ -1336,41 +1382,52 @@ class EventComposer:
         # 多分辨率策略
         resolution_scales = [0.5, 1, 2, 4]
         resolution = (self.config['data']['resolution_w'], self.config['data']['resolution_h'])
-        
+
+        # 🆕 根据配置的背景颜色设置
+        bg_color = self.visualization_background
+        if bg_color == 'white':
+            bg_value = 255  # 白色背景
+            on_color = (0, 0, 139)    # 深红色 (BGR格式)
+            off_color = (139, 0, 0)   # 深蓝色 (BGR格式)
+        else:
+            bg_value = 0    # 黑色背景
+            on_color = (0, 0, 255)    # 亮红色 (BGR格式)
+            off_color = (255, 0, 0)   # 亮蓝色 (BGR格式)
+
         for scale in resolution_scales:
             scale_dir = os.path.join(type_dir, f"temporal_{scale}x")
             os.makedirs(scale_dir, exist_ok=True)
-            
+
             # 时间参数 (事件格式为 [x, y, t, p])
             t_min, t_max = events[:, 2].min(), events[:, 2].max()
             duration_ms = (t_max - t_min) / 1000.0
-            
+
             base_window_ms = 10.0
             window_duration_ms = base_window_ms / scale
             window_duration_us = window_duration_ms * 1000
-            
+
             num_frames = max(10, int(duration_ms / window_duration_ms))
             frame_step = (t_max - t_min) / num_frames if num_frames > 1 else 0
-            
+
             for frame_idx in range(min(num_frames, 30)):
                 frame_start = t_min + frame_idx * frame_step
                 frame_end = frame_start + window_duration_us
-                
+
                 # 过滤事件
                 mask = (events[:, 2] >= frame_start) & (events[:, 2] < frame_end)
                 frame_events = events[mask]
-                
-                # 创建可视化
-                frame = np.zeros((resolution[1], resolution[0], 3), dtype=np.uint8)
+
+                # 🆕 创建可视化，使用配置的背景颜色
+                frame = np.full((resolution[1], resolution[0], 3), bg_value, dtype=np.uint8)
                 
                 if len(frame_events) > 0:
                     for event in frame_events:
                         x, y, t, p = event
                         x, y = int(x), int(y)
-                        
+
                         if 0 <= x < resolution[0] and 0 <= y < resolution[1]:
-                            # 统一使用红/蓝颜色 (极性区分)
-                            color = (0, 0, 255) if p > 0 else (255, 0, 0)  # ON=红, OFF=蓝
+                            # 🆕 使用配置的颜色 (BGR格式)
+                            color = on_color if p > 0 else off_color  # ON/OFF极性区分
                             frame[y, x] = color
                 
                 # 保存帧

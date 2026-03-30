@@ -65,13 +65,19 @@ class FlareEventGenerator:
             os.makedirs(self.flare_debug_dir, exist_ok=True)
             os.makedirs(self.light_source_debug_dir, exist_ok=True)  # 🆕
 
+            # 🆕 获取可视化底色配置
+            bg_color = config.get('visualization_background', 'black')
+            self.visualization_background = bg_color  # 🆕 保存为实例变量
+
             # 初始化双路径可视化器
             resolution = (config['data']['resolution_w'], config['data']['resolution_h'])
-            self.flare_visualizer = EventVisualizer(self.flare_debug_dir, resolution)
-            self.light_source_visualizer = EventVisualizer(self.light_source_debug_dir, resolution)  # 🆕
+            self.flare_visualizer = EventVisualizer(self.flare_debug_dir, resolution, background_color=bg_color)
+            self.light_source_visualizer = EventVisualizer(self.light_source_debug_dir, resolution, background_color=bg_color)  # 🆕
             print(f"🎯 FlareEventGenerator Debug Mode:")
             print(f"  Flare debug: {self.flare_debug_dir}")
             print(f"  Light source debug: {self.light_source_debug_dir}")  # 🆕
+        else:
+            self.visualization_background = 'black'  # 🆕 非debug模式默认值
         
         # 初始化DVS炫光生成器
         self.dvs_generator = create_flare_event_generator(config)
@@ -168,6 +174,13 @@ class FlareEventGenerator:
                 self._save_debug_visualization(flare_events, flare_frames, sequence_id, metadata, "flare")
                 # 光源可视化
                 self._save_debug_visualization(light_source_events, light_source_frames, sequence_id, metadata, "light_source")
+
+            # 🔧 关键修复: 显式释放视频帧内存，避免在循环中累积
+            # 每个序列的flare_frames + light_source_frames占用~552MB
+            # 100个序列会导致55GB内存泄露！
+            del flare_frames, light_source_frames
+            import gc
+            gc.collect()
 
             return flare_output_path, light_source_output_path
             
@@ -312,30 +325,41 @@ class FlareEventGenerator:
             
             # 生成可视化帧
             resolution = (self.config['data']['resolution_w'], self.config['data']['resolution_h'])
-            
+
+            # 🆕 根据配置的背景颜色设置
+            bg_color = self.visualization_background
+            if bg_color == 'white':
+                bg_value = 255  # 白色背景
+                on_color = (0, 0, 139)    # 深红色 (BGR格式)
+                off_color = (139, 0, 0)   # 深蓝色 (BGR格式)
+            else:
+                bg_value = 0    # 黑色背景
+                on_color = (0, 0, 255)    # 亮红色 (BGR格式)
+                off_color = (255, 0, 0)   # 亮蓝色 (BGR格式)
+
             for frame_idx in range(vis_frames):
                 # 基于原始帧节奏的时间窗口
                 frame_center = t_min + frame_idx * time_step
                 frame_start = frame_center
                 frame_end = frame_start + accumulation_window_us
-                
+
                 # 过滤事件
                 mask = (events[:, 2] >= frame_start) & (events[:, 2] < frame_end)
                 frame_events = events[mask]
-                
-                # 创建可视化
-                frame = np.zeros((resolution[1], resolution[0], 3), dtype=np.uint8)
-                
+
+                # 🆕 创建可视化，使用配置的背景颜色
+                frame = np.full((resolution[1], resolution[0], 3), bg_value, dtype=np.uint8)
+
                 if len(frame_events) > 0:
                     for event in frame_events:
                         x, y, t, p = event
                         x, y = int(x), int(y)
-                        
+
                         if 0 <= x < resolution[0] and 0 <= y < resolution[1]:
-                            # 统一使用红/蓝颜色 (极性区分)
-                            color = (0, 0, 255) if p > 0 else (255, 0, 0)  # ON=红, OFF=蓝
+                            # 🆕 使用配置的颜色 (BGR格式)
+                            color = on_color if p > 0 else off_color  # ON/OFF极性区分
                             frame[y, x] = color
-                
+
                 # 保存帧
                 import cv2
                 frame_path = os.path.join(scale_dir, f"frame_{frame_idx:03d}.png")

@@ -34,10 +34,17 @@ generation:
 
   # 🆕 测试模式配置
   test_mode_seed: 42            # 测试模式固定随机种子 (确保可重现性)
+  test_flare_position_mode: upper  # 测试模式炫光位置: upper(上1/3,路灯), center(中心), random(全画面)
+                                   # 可通过 --flare-position 命令行参数覆盖
 
   # Debug模式参数
   debug_sequences: 3           # debug模式下的序列数量
   debug_subdivisions: [0.5, 1, 2, 4]  # debug可视化的时间分辨率
+
+  # 🆕 可视化底色自动配置 (2025-11-06更新)
+  # Debug模式: 默认使用白色背景 (论文友好，深色事件点)
+  # 非Debug模式: 默认使用黑色背景 (DVS传统，亮色事件点)
+  # 可通过 --white-bg 参数强制覆盖为白色
 
   # 输出路径配置 (训练/验证模式)
   output_paths:

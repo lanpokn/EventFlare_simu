@@ -1,5 +1,83 @@
 # EventMamba-FX Two-Step Event Generator Memory
 
+## 🆕 图片序列炫光叠加工具 **[2026-03-30 新增需求]**
+
+### 📋 `add_flare_to_sequence.py` - 视频/图片序列炫光叠加工具
+**功能**: 对已有图片序列（如NeRF渲染输出）叠加光源和炫光效果，生成成对的干净/污染场景序列。
+
+**核心设计原则**:
+- ✅ **位置感知**: 读取原始图片，检测其中偏白色的圆形区域，以此作为光源中心位置（不再随机）
+- ✅ **参数可控**: 频闪强度、频率、炫光图片、反射炫光参数等均可CLI指定（默认开启频闪）
+- ✅ **解耦输出**: 生成两个同级文件夹，分别为 `_light`（光源）和 `_flare`（光源+炫光）
+- ✅ **固定变形**: 变形参数固定（scale, no rotation/shear），只做平移对齐到检测位置
+
+**测试数据集**: `E:\BaiduSyncdisk\2025\event_flick_flare\experiments\3D_reconstruction\datasets_new\lego3_normal\train\`
+- 200张PNG图片（480×640，含alpha通道）
+- 光源白圆区域: x≈319, y≈0-79（中心约(319,40)，顶部边缘处）
+- 输出到: `train_light\` 和 `train_flare\`（同级目录）
+
+**默认炫光图片**: `E:\2025\physical_deflare\Datasets\Flare7Kpp\Flare7Kpp\Flare-R\Compound_Flare\000000.png`
+- Linux路径: `/mnt/e/2025/physical_deflare/Datasets/Flare7Kpp/Flare7Kpp/Flare-R/Compound_Flare/000000.png`
+- 对应光源图片: `/mnt/e/2025/physical_deflare/Datasets/Flare7Kpp/Flare7Kpp/Flare-R/Light_Source/000000.png`
+- 炫光图片尺寸: 756×1008, 光源中心在(513, 380)
+
+**关键CLI参数**:
+```bash
+python add_flare_to_sequence.py \
+  --input_dir /path/to/train \
+  --flare_image /path/to/000000.png \   # 散射炫光图片
+  --scale 1.0 \                          # 缩放比例（默认1.0）
+  --frequency 5.0 \                      # 频闪频率Hz（默认5.0，慢速可见频闪）
+  --flicker_baseline 0.4 \              # 最低强度（默认0.4）
+  --flicker_amplitude 0.6 \             # 频闪幅度（默认0.6，即强度在0.4-1.0间）
+  --fps 30 \                             # 序列帧率（用于计算频闪曲线，默认30）
+  --reflection / --no_reflection \      # 是否叠加GLSL反射炫光（默认开启）
+  --reflection_size 0.2 \               # 反射炫光大小（默认0.2）
+  --brightness_threshold 240 \          # 光源检测亮度阈值（默认240）
+  --gamma 2.2                           # Gamma值（默认2.2，用于ACES混合）
+```
+
+**炫光叠加方式 - ACES gamma-correct混合**:
+叠加方式参考真实ISP pipeline，使用ACES色调映射（非简单RGB相加）：
+1. Gamma展开至线性空间: `x^gamma`
+2. ACES逆变换至HDR线性空间（解除色调压缩）
+3. 在HDR线性空间中相加（物理正确：光子相加）
+4. ACES正向色调映射（优雅处理饱和，避免截断）
+5. Gamma压缩回sRGB: `x^(1/gamma)`
+- **背景保真保证**: 当炫光=0时背景完全不变（ACES逆+正恒等变换）
+- **最大暗化量 ≤ 1/255**（量化误差），无"黑洞"效应
+
+**光源位置检测算法**:
+1. 计算每帧的亮度图（ITU-R BT.709）
+2. 阈值过滤（默认>200）找出亮白色区域
+3. 计算连通区域重心作为光源中心
+4. 若检测失败，使用第一帧的检测结果或图像中心
+
+**炫光叠加逻辑**:
+1. 加载炫光图片，找到其内部的光源中心（最亮点）
+2. 根据scale缩放炫光图片
+3. 平移使炫光内光源中心 = 检测到的外部光源位置
+4. 根据频闪曲线乘以强度系数
+5. 加性叠加（Screen模式可选）到背景上
+
+**输出**:
+- `{input_dir}_light/`: 背景 + 光源图片叠加
+- `{input_dir}_flare/`: 背景 + 光源 + 散射炫光 + 反射炫光叠加
+
+### ✅ 完成状态 **[2026-03-30 完成]**
+- [x] `add_flare_to_sequence.py` 创建
+- [x] 光源位置检测验证（lego3_normal数据集）— 使用连通域分析，选最大+最圆+最均匀的亮斑，默认threshold=240
+- [x] 炫光叠加效果验证 — light: ~514-1418px新增，flare: ~22908-45563px新增
+- [x] 频闪效果验证 — 三角波, 5Hz默认, 0.4基线+0.6幅度
+- [x] GLSL反射炫光集成测试 — GPU加速，640×480分辨率，固定time_seed=12.5确保稳定形状
+- [x] ACES gamma-correct混合 — 背景零暗化（≤1/255），ACES逆+正变换确保保真
+
+**注意事项**:
+- 默认brightness_threshold=240（不是200），可避免将场景亮白表面误认为光源
+- 光源检测评分：`score = size * aspect * uniformity`，自动选择正确的圆形光源标记
+- 炫光图片内部的光源中心通过同样的亮度分析自动检测
+- scale=0.3为lego3_normal数据集的合适默认值，其他场景可能需要调整
+
 ## 🎯 项目核心定位
 EventMamba-FX Two-Step Event Generator是一个**解耦的事件数据生成系统**，采用两步独立流程生成炫光事件和合成事件数据。
 

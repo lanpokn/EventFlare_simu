@@ -127,6 +127,10 @@ Examples:
                        help="Run in test mode: generate small test dataset with fixed seed.")
     parser.add_argument('--num-sequences', type=int, default=None,
                        help="Number of sequences to generate in test mode (overrides config default).")
+    parser.add_argument('--white-bg', action='store_true',
+                       help="Force white background for visualizations (debug mode already defaults to white).")
+    parser.add_argument('--flare-position', type=str, choices=['upper', 'center', 'random'], default=None,
+                       help="Flare position mode: 'upper' (test mode default, top 1/3), 'center' (image center), 'random' (full frame). Only affects test mode.")
 
     args = parser.parse_args()
 
@@ -156,6 +160,15 @@ Examples:
         composition_config['generate_both_methods'] = False
         print(f"   Merge method: physics_noRandom_noTen (no time jitter)")
 
+        # 🆕 Configure flare position mode
+        if args.flare_position is not None:
+            config['flare_position_mode'] = args.flare_position
+            print(f"   Flare position: {args.flare_position} (from command line)")
+        else:
+            # Default test mode uses upper position (路灯模式)
+            config['flare_position_mode'] = generation_config.get('test_flare_position_mode', 'upper')
+            print(f"   Flare position: {config['flare_position_mode']} (default)")
+
         # Override output paths to test/ directory
         # 🆕 支持命令行参数覆盖配置文件
         if args.num_sequences is not None:
@@ -177,6 +190,20 @@ Examples:
             generation_config['num_train_sequences'] = generation_config.get('debug_sequences', 3)
             generation_config['num_val_sequences'] = generation_config.get('debug_sequences', 2)
             print(f"   Debug sequences: {generation_config['num_train_sequences']} train + {generation_config['num_val_sequences']} val")
+
+    # 🆕 Configure visualization background color
+    # Debug模式默认使用白色背景（论文友好），可通过 --white-bg 强制覆盖
+    if args.white_bg:
+        # 显式指定白色背景
+        config['visualization_background'] = 'white'
+        print("🎨 Visualization background: white (explicitly set)")
+    elif args.debug:
+        # Debug模式默认白色背景
+        config['visualization_background'] = 'white'
+        print("🎨 Visualization background: white (debug mode default, paper-friendly)")
+    else:
+        # 非debug模式默认黑色背景
+        config['visualization_background'] = 'black'
 
     # Run the specified step(s)
     main(config, step=args.step)
